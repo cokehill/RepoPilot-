@@ -1,0 +1,392 @@
+═══════════════════════════════════════════════════════════════════
+RepoPilot — Project Explanation
+For contributors, maintainers, and curious readers
+═══════════════════════════════════════════════════════════════════
+
+
+────────────────────────────────────────────────────────────────────
+1. WHAT THE PROJECT DOES
+────────────────────────────────────────────────────────────────────
+
+RepoPilot is a Node.js command-line tool that automates common
+GitHub repository maintenance tasks. Instead of manually scanning
+issues for stale threads, copy-pasting welcome messages, or
+checking every PR description, RepoPilot does all of that
+automatically by talking to the GitHub REST API.
+
+The five core automations are:
+
+  1. AUTO-LABELER
+     Reads every open issue, searches the title and body for
+     keywords (like "bug", "feature", "docs"), and applies the
+     matching label. This keeps the issue tracker organized with
+     zero manual effort.
+
+  2. STALE ISSUE DETECTOR
+     Finds open issues that have had no activity (comment, edit,
+     label change) for more than N days (configurable via
+     STALE_DAYS in .env). It adds a "stale" label and posts a
+     friendly comment warning contributors that the issue may be
+     closed soon.
+
+  3. WELCOME BOT
+     When a new pull request is opened by someone with no prior
+     open PRs in the repository, RepoPilot posts a welcome comment.
+     This small touch makes open-source contribution feel warmer.
+
+  4. PR FORMAT CHECKER
+     Ensures every open pull request body contains the required
+     section headings (## Description, ## Testing, ## Checklist).
+     If sections are missing, it posts a comment listing what needs
+     to be added before review.
+
+  5. CONTRIBUTOR SUMMARY
+     Fetches the contributor list from the GitHub API, sorts
+     contributors by commit count, and prints a formatted table.
+     Useful for acknowledgement posts, README badges, or just
+     curiosity.
+
+
+────────────────────────────────────────────────────────────────────
+2. HOW THE ARCHITECTURE WORKS
+────────────────────────────────────────────────────────────────────
+
+RepoPilot uses a three-layer architecture:
+
+  LAYER 1 — Transport (src/githubClient.js)
+    All HTTP calls to the GitHub REST API live here. This module
+    owns the Axios instance, the Authorization header, and the
+    base URL. No other module imports Axios directly.
+
+    Functions: getOpenIssues, getOpenPullRequests, addLabels,
+               postComment, getComments, getCommits,
+               getContributors, isFirstTimeContributor
+
+  LAYER 2 — Domain Logic (src/issueManager.js, src/prManager.js)
+    These modules consume Layer 1 and implement the business rules.
+    issueManager deals with issues; prManager deals with PRs and
+    contributors. They do NOT import Axios or know about HTTP.
+
+    Functions in issueManager: labelIssuesByKeywords,
+                               detectStaleIssues,
+                               generateContributorSummary
+
+    Functions in prManager:    checkPullRequestFormat,
+                               greetFirstTimeContributors
+
+  LAYER 3 — Orchestration (src/automationEngine.js)
+    The engine imports both domain modules and calls them in
+    sequence. It handles errors at the task level (a failed task
+    is logged but does not abort the remaining tasks).
+
+  STANDALONE BOTS (automation/)
+    The /automation folder contains three scripts that each run a
+    single Layer 2 function independently. These are designed to
+    be called by GitHub Actions, cron jobs, or CI pipelines without
+    running the full suite.
+
+  SHARED INFRASTRUCTURE (src/config.js, src/utils.js)
+    config.js reads all environment variables and exports a
+    single structured object. Every other module reads from config
+    rather than calling process.env directly.
+
+    utils.js holds pure helper functions (date math, string
+    matching, formatting) and the shared logger. No module depends
+    on utils for anything domain-specific.
+
+  Data flow for a typical run:
+
+    .env
+      └─► config.js
+            └─► automationEngine.js
+                  ├─► issueManager.labelIssuesByKeywords()
+                  │     ├─► githubClient.getOpenIssues()
+                  │     └─► githubClient.addLabels()
+                  ├─► issueManager.detectStaleIssues()
+                  │     ├─► githubClient.getOpenIssues()
+                  │     ├─► githubClient.addLabels()
+                  │     └─► githubClient.postComment()
+                  ├─► prManager.greetFirstTimeContributors()
+                  │     ├─► githubClient.getOpenPullRequests()
+                  │     ├─► githubClient.isFirstTimeContributor()
+                  │     └─► githubClient.postComment()
+                  ├─► prManager.checkPullRequestFormat()
+                  │     ├─► githubClient.getOpenPullRequests()
+                  │     └─► githubClient.postComment()
+                  └─► issueManager.generateContributorSummary()
+                        └─► githubClient.getContributors()
+
+
+────────────────────────────────────────────────────────────────────
+3. THE ROLE OF EACH FOLDER
+────────────────────────────────────────────────────────────────────
+
+  /src
+    The core library. All reusable modules live here. No script in
+    this folder should be run directly — they export functions for
+    other modules to call.
+
+    githubClient.js  — HTTP transport layer, one function per
+                       GitHub REST endpoint used.
+    issueManager.js  — Issue-related automation logic.
+    prManager.js     — PR-related automation logic.
+    automationEngine.js — Orchestrator that runs all tasks.
+    config.js        — Environment variable parsing and defaults.
+    utils.js         — Pure utility functions and shared logger.
+
+  /automation
+    Standalone runnable scripts. Each one runs exactly one
+    automation task. Import from /src but do not import each other.
+    Designed to be called by GitHub Actions or cron jobs.
+
+    staleIssueBot.js — Runs detectStaleIssues()
+    labeler.js       — Runs labelIssuesByKeywords()
+    welcomeBot.js    — Runs greetFirstTimeContributors()
+
+  /examples
+    Demo scripts showing how to use RepoPilot end-to-end.
+
+    runAutomation.js — Validates environment, then runs runAll().
+                       This is the "start here" entry point.
+
+  /tests
+    Unit tests for pure functions. Currently tests utils.js and
+    the labeler keyword-matching logic. No real API calls are made.
+
+    automation.test.js — All tests live here for now.
+
+  Root files:
+    package.json      — Dependencies and npm scripts.
+    .env.example      — Template for the .env file.
+    .gitignore        — Prevents secrets and node_modules from
+                        being committed.
+    README.md         — User-facing documentation.
+    CONTRIBUTING.md   — Contributor guide.
+    LICENSE           — MIT license.
+    issues.md         — This project's own issue tracker (meta!).
+    project_explanation.txt — This file.
+
+
+────────────────────────────────────────────────────────────────────
+4. KNOWN WEAKNESSES IN THE SYSTEM
+────────────────────────────────────────────────────────────────────
+
+The following weaknesses were left intentionally to give contributors
+meaningful problems to solve. Each is cross-referenced to an issue
+in issues.md.
+
+  W1. No pagination
+      All getOpen*() functions fetch at most 100 items. Repositories
+      with more than 100 open issues/PRs will silently have data
+      truncated.
+      → See Issue #11.
+
+  W2. Only the first matching label rule is applied
+      labelIssuesByKeywords() breaks after the first rule match,
+      so a "bug in the docs" issue only gets "bug", not
+      "documentation".
+      → See Issue #5.
+
+  W3. No retry logic
+      A transient 502 from the GitHub API will crash the run.
+      There is no exponential backoff.
+      → See Issue #6.
+
+  W4. No config validation at startup
+      Missing GITHUB_TOKEN causes a cryptic Axios 401 rather than
+      a human-readable "GITHUB_TOKEN is required" message.
+      → See Issue #7.
+
+  W5. Primitive logging
+      logger.debug() is a no-op. There are no timestamps, no log
+      levels, and no way to suppress info output in CI.
+      → See Issue #8.
+
+  W6. isFirstTimeContributor() is inaccurate
+      It only checks open PRs, not closed/merged ones. A veteran
+      contributor with no currently-open PRs would be greeted as
+      a newcomer.
+      → See Issue #12 (CLI) implicitly; could also be a standalone fix.
+
+  W7. PR body check uses naive string matching
+      A required section heading inside a fenced code block would
+      still be counted as present.
+      → See Issue #13 (TypeScript) forces a rewrite; could also be
+        a standalone Medium issue.
+
+  W8. Sequential task execution is slow
+      runAll() awaits each task before starting the next. For large
+      repositories with many issues, this can take minutes.
+      → See Issue #15.
+
+  W9. No test coverage for API-dependent code
+      issueManager and prManager functions are entirely untested
+      because there is no mocking infrastructure.
+      → See Issue #10.
+
+  W10. Labeler rules are hardcoded in config.js
+       Users who want custom rules must edit source code.
+       → See Issue #9.
+
+
+────────────────────────────────────────────────────────────────────
+5. WHERE EACH ISSUE EXISTS IN THE CODE
+────────────────────────────────────────────────────────────────────
+
+  Issue #1  — README.md (documentation typos)
+  Issue #2  — src/utils.js, logger object (missing JSDoc)
+  Issue #3  — src/githubClient.js, catch blocks (error messages)
+  Issue #4  — No file yet; create scripts/checkEnv.js
+  Issue #5  — src/issueManager.js, labelIssuesByKeywords(), line
+              with `break` inside the rules loop
+  Issue #6  — src/githubClient.js, every catch block; also
+              src/utils.js (add withRetry helper)
+  Issue #7  — src/config.js (add validateConfig function);
+              examples/runAutomation.js (call it at startup)
+  Issue #8  — src/utils.js (replace logger); all files that use
+              logger.*
+  Issue #9  — src/config.js (labeler.rules); new file
+              .repopilot.example.json
+  Issue #10 — tests/automation.test.js (full rewrite to Jest)
+  Issue #11 — src/githubClient.js, every get*() function
+  Issue #12 — No file yet; create bin/repopilot.js
+  Issue #13 — All .js files; new tsconfig.json
+  Issue #14 — No file yet; create src/githubGraphQLClient.js;
+              update src/issueManager.js
+  Issue #15 — src/automationEngine.js runAll(); src/githubClient.js
+              (add getRateLimit())
+
+
+────────────────────────────────────────────────────────────────────
+6. WHICH FILES CONTRIBUTORS SHOULD MODIFY
+────────────────────────────────────────────────────────────────────
+
+  For TRIVIAL issues, modify only:
+    README.md, src/utils.js, src/githubClient.js,
+    or create a small new file (scripts/checkEnv.js).
+
+  For MEDIUM issues, expect to modify:
+    src/config.js, src/issueManager.js, src/utils.js,
+    tests/automation.test.js, package.json.
+
+  For HIGH issues, expect to touch:
+    src/githubClient.js, src/automationEngine.js,
+    src/issueManager.js, src/prManager.js,
+    and potentially add new top-level folders (bin/, types/).
+
+  Files that should NOT be modified without a very good reason:
+    LICENSE, .gitignore, .env.example (except to add new keys)
+
+  Files new contributors should read before touching anything:
+    1. README.md           — understand the project purpose
+    2. CONTRIBUTING.md     — understand the contribution workflow
+    3. src/config.js       — understand how settings are loaded
+    4. src/githubClient.js — understand the API abstraction
+
+
+────────────────────────────────────────────────────────────────────
+7. WHY EACH ISSUE IS USEFUL FOR CONTRIBUTORS
+────────────────────────────────────────────────────────────────────
+
+  Issue #1 (Typos, Trivial)
+    Perfect first PR. No risk of breaking anything. Teaches the
+    fork → branch → PR workflow with zero pressure.
+
+  Issue #2 (JSDoc, Trivial)
+    Teaches contributors how the codebase is documented and what
+    a good JSDoc comment looks like. Low stakes, high learning.
+
+  Issue #3 (Error messages, Trivial)
+    Introduces contributors to Axios's error shape and teaches
+    defensive programming. A common pattern they'll reuse.
+
+  Issue #4 (Env validation script, Trivial)
+    A standalone script — no risk of breaking existing code.
+    Teaches contributors how to parse config files and use
+    process.env.
+
+  Issue #5 (Multi-label, Trivial)
+    Tiny code change with a clear bug to fix. Good introduction
+    to reading and modifying business logic.
+
+  Issue #6 (Retry logic, Medium)
+    A real production pattern (exponential backoff) that teaches
+    async error handling, recursion, and API rate awareness.
+
+  Issue #7 (Config validation, Medium)
+    Teaches defensive programming at module boundaries and the
+    "fail fast" principle. Useful in virtually every JS project.
+
+  Issue #8 (Logging, Medium)
+    Teaches library integration, environment-driven config, and
+    the value of structured logs in production environments.
+
+  Issue #9 (External config file, Medium)
+    Teaches how to make tools configurable without code changes.
+    Touches file I/O, JSON parsing, and graceful fallback logic.
+
+  Issue #10 (Jest, Medium)
+    Teaches test infrastructure. Migrating tests to Jest is a
+    great way to learn a test runner used in thousands of projects.
+
+  Issue #11 (Pagination, High)
+    A fundamental API integration skill. Link header parsing is
+    tricky and required in almost every REST API client. High
+    impact on real-world correctness.
+
+  Issue #12 (CLI, High)
+    Introduces commander.js and the pattern of wrapping a library
+    in a user-facing CLI. A transferable skill for any tooling.
+
+  Issue #13 (TypeScript, High)
+    A popular, high-impact migration. Contributors learn tsconfig,
+    type definitions, and the TypeScript compiler while working
+    on a project they already understand.
+
+  Issue #14 (GraphQL, High)
+    Introduces a different API paradigm alongside REST. Contributors
+    learn query design, variable injection, and octokit patterns.
+
+  Issue #15 (Parallel execution, High)
+    Teaches Promise.allSettled(), race conditions, and API rate
+    limiting — all advanced async JavaScript concepts in a
+    practical, meaningful context.
+
+
+────────────────────────────────────────────────────────────────────
+8. POSSIBLE FUTURE ROADMAP
+────────────────────────────────────────────────────────────────────
+
+  SHORT TERM (next 3 months)
+  ────────────────────────────
+  • Add ESLint + Prettier for consistent code style
+  • Set up GitHub Actions workflow to run RepoPilot on a schedule
+  • Publish to npm so users can install globally
+  • Add a --dry-run flag that logs actions without making API calls
+  • Write integration tests using a test repository
+
+  MEDIUM TERM (3–6 months)
+  ─────────────────────────
+  • CLI interface (Issue #12)
+  • TypeScript migration (Issue #13)
+  • GraphQL support for richer data in fewer API calls (Issue #14)
+  • Plugin system: allow users to add custom automation tasks
+    without forking the project
+  • Web dashboard: a simple HTML page showing repository health
+    metrics generated by RepoPilot
+
+  LONG TERM (6–12 months)
+  ─────────────────────────
+  • Support multiple repositories in a single run
+  • GitHub App integration so RepoPilot can be installed as an
+    organisation-wide app (no PAT required per repo)
+  • Slack / Discord / email notifications for stale issues and
+    PR format failures
+  • AI-powered issue categorisation using the OpenAI or Claude API
+    for smarter labelling beyond keyword matching
+  • Analytics: track label distribution, average time-to-close,
+    first-response time, and contributor growth over time
+
+═══════════════════════════════════════════════════════════════════
+End of project_explanation.txt
+═══════════════════════════════════════════════════════════════════

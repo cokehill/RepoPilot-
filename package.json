@@ -1,0 +1,39 @@
+{
+  "name": "repo-pilot",
+  "version": "1.0.0",
+  "description": "A GitHub automation tool for managing issues, PRs, and contributors.",
+  "main": "src/automationEngine.js",
+  "scripts": {
+    "start": "node examples/runAutomation.js",
+    "test": "node tests/automation.test.js",
+    "stale": "node automation/staleIssueBot.js",
+    "label": "node automation/labeler.js",
+    "welcome": "node automation/welcomeBot.js"
+  },
+  "keywords": [
+    "github",
+    "automation",
+    "issues",
+    "pull-requests",
+    "contributors",
+    "devtools"
+  ],
+  "author": "RepoPilot Contributors",
+  "license": "MIT",
+  "dependencies": {
+    "axios": "^1.6.0",
+    "dotenv": "^16.3.1"
+  },
+  "devDependencies": {},
+  "engines": {
+    "node": ">=16.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/your-username/repo-pilot.git"
+  },
+  "bugs": {
+    "url": "https://github.com/your-username/repo-pilot/issues"
+  },
+  "homepage": "https://github.com/your-username/repo-pilot#readme"
+}
